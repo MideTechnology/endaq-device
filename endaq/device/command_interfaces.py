@@ -1799,7 +1799,7 @@ class CommandInterface:
                  timeout: Union[int, float] = 10,
                  interval: float = .25,
                  callback: Optional[Callable] = None,
-                  **kwargs) -> bytes:
+                 **kwargs) -> bytes:
         """ Retrieve device system information. For 'local' devices, this
             is retrieved via the filesystem. This method is called indirectly
             by methods in `Recorder`. Different subclasses may have

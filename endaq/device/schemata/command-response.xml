@@ -179,7 +179,8 @@
             <StringElement name="APN" id="0x42A5" multiple="0" mandatory="1"/>
         </MasterElement>
         <MasterElement name="NetworkStatusResponse" id="0x5400" multiple="0" mandatory="0">
-            <BinaryElement name="IPV4Address" id="0x5401" multiple="0" mandatory="0"> Network IP address; absent if not connected. </BinaryElement>
+            <BinaryElement name="IPV4Address" id="0x5401" multiple="0" mandatory="0"> Network IPv4 address; absent if not connected. </BinaryElement>
+            <BinaryElement name="IPV6Address" id="0x5406" multiple="0" mandatory="0"> Network IPv6 address; absent if not connected. </BinaryElement>
             <BinaryElement name="MACAddress" id="0x5402" multiple="0" mandatory="1"> Network MAC address </BinaryElement>
             <UIntegerElement name="CurrentWiFiStatus" id="0x5403" multiple="0" mandatory="1">Integer enum.
                 0x00: CONNECTION_FAILED, Connection to the Wi-Fi has failed.
