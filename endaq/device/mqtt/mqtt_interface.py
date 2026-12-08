@@ -167,7 +167,7 @@ class MQTTConnector:
         self.thread: Thread = None
         self._stop = Event()
         self._ports: Dict[str, "MQTTSerialPort"] = WeakValueDictionary()
-        self._subscriptions = {}
+        self._subscriptions: Dict[str, tuple] = {}
 
         self._streamers: Dict[str, "MQTTCommandInterface"] = {}
 
@@ -218,7 +218,9 @@ class MQTTConnector:
         return f'<{type(self).__name__} {self.host}:{self.port}>'
 
 
-    def subscribe(self, topic, *args, **kwargs) -> tuple[mqtt.MQTTErrorCode, Optional[int]]:
+    def subscribe(self,
+                  topic: Union[str, list, tuple],
+                  *args, **kwargs) -> tuple[mqtt.MQTTErrorCode, Optional[int]]:
         """ Wrapper for subscribing to MQTT topics, which are stored for
             resubscribing if the broker connection changes (e.g., its IP
             changed after rebooting).
@@ -236,7 +238,9 @@ class MQTTConnector:
         return result, mid
 
 
-    def unsubscribe(self, topic, properties=None) -> tuple[mqtt.MQTTErrorCode, Optional[int]]:
+    def unsubscribe(self,
+                    topic: Union[str, list, tuple],
+                    properties=None) -> tuple[mqtt.MQTTErrorCode, Optional[int]]:
         """ Wrapper for unsubscribing to MQTT topics, which also removes
             them from the set of cached topics.
         """
@@ -742,7 +746,7 @@ class MQTTConnector:
             device = device.serialInt
         try:
             cmd = {'EBMLCommand': {'GetIDEHeader': device}}
-            response = self.command._sendCommand(cmd)
+            response = self.command._sendCommand(cmd) or {}
             return response['GetIDEHeaderResponse']['IDEHeaderData']
         except CommandError as err:
             if 'Unknown serial number' not in str(err):
@@ -906,6 +910,11 @@ class MQTTCommandInterface(SerialCommandInterface):
         try:
             _ts, status, _msg = self.getStatus(timeout=1)
         except TimeoutError:
+            logger.debug('Timeout in "available" while waiting for getStatus()')
+            return False
+
+        if status >= 400:
+            # 'offline' variant states (TRIGGERING_OFFLINE, etc.)
             return False
 
         return status not in (DeviceStatusCode.RESET_PENDING,
@@ -917,6 +926,7 @@ class MQTTCommandInterface(SerialCommandInterface):
                               DeviceStatusCode.OFFLINE)
 
 
+    # noinspection method-overriding
     def getSerialPort(self,
                       reset: bool = False,
                       timeout: Union[int, float] = 1,

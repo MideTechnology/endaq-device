@@ -15,7 +15,7 @@ from functools import partial
 import logging
 import os.path
 from pathlib import Path
-from time import struct_time
+from time import sleep, struct_time, time
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 import warnings
 
@@ -143,7 +143,7 @@ class ConfigItem:
                 # Device-wide config item, no label
                 return None
             # Config item type unknown
-            label = "ConfigID 0x{:06x}".format(configId)
+            label = f"ConfigID 0x{configId:06x}"
 
         if subch != 0xff:
             return "SubChannel {}.{} {}".format(ch, subch, label)
@@ -277,21 +277,20 @@ class ConfigItem:
             # output. Usually for GUI interactivity (disabling one widget
             # based on another, like CheckGroups).
             return None
-
-        # Create a nicely formatted, informative string for the compiled
-        # expression's "filename" and for display if the expression is bad.
-        idstr = "(ID 0x{:02x}) ".format(self.configId) if self.configId else ""
-        msg = "{}{}".format(idstr, name)
-
-        if not isinstance(exp, str):
+        elif not isinstance(exp, str):
             # Probably won't occur, but just in case...
             logger.debug("Ignoring bad value for {}: {!r} ({})".format(idstr, exp, type(exp)))
             return None
 
+        # Create a nicely formatted, informative string for the compiled
+        # expression's "filename" and for display if the expression is bad.
+        idstr = f"(ID 0x{self.configId:02x}) " if self.configId else ""
+        msg = "{}{}".format(idstr, name)
+
         try:
-            return compile(exp, "<{}>".format(msg), "eval")
+            return compile(exp, f"<{msg}>", "eval")
         except SyntaxError as err:
-            logger.error("Ignoring bad expression for {}: {!r}".format(msg, err))
+            logger.error(f"Ignoring bad expression for {msg}: {err!r}")
             return self.noEffect
 
 
@@ -299,30 +298,30 @@ class ConfigItem:
         """ Helper method for generating `displayFormat` and `valueFormat`
             expressions using the field's `gain` and `offset`. Used internally.
         """
-        gain = 1.0 if self.gain is None else self.gain
-        offset = 0.0 if self.offset is None else self.offset
+        gain: float = 1.0 if self.gain is None else self.gain
+        offset: float = 0.0 if self.offset is None else self.offset
 
-        self.displayFormat = "(x + {:.8f}) * {:.8f}".format(offset, gain)
-        self.valueFormat = "x / {:.8f} - {:.8f}".format(gain, offset)
+        self.displayFormat = f"(x + {offset:.8f}) * {gain:.8f}"
+        self.valueFormat = f"x / {offset:.8f} - {gain:.8f}"
 
         self._displayFormat = self.makeExpression(self.displayFormat, "displayFormat")
         self._valueFormat = self.makeExpression(self.valueFormat, "valueFormat")
 
 
     def __repr__(self):
-        msg = "{} ID 0x{:06x}".format(type(self).__name__, self.configId)
+        msg = f"{type(self).__name__} ID 0x{self.configId:06x}"
         if self.label:
-            msg = "{}: {!r}".format(msg, self.label)
+            msg = f"{msg}: {self.label!r}"
         if self.dtype:
             dtype = self.dtype.__name__
             bits = "Bit" in self.element.name
             if self._value is not None:
                 val = bin(self._value) if bits else repr(self._value)
                 changed = "" if self._value == self._originalValue else "*"
-                msg = "{} ({}={}){}".format(msg, dtype, val, changed)
+                msg = f"{msg} ({dtype}={val}){changed}"
             else:
-                msg = "{} ({})".format(msg, dtype)
-        return "<{}>".format(msg)
+                msg = f"{msg} ({dtype})"
+        return f"<{msg}>"
 
 
     @property
@@ -1321,6 +1320,7 @@ class VirtualConfigInterface(ConfigInterface):
         return self.device._configData
 
 
+    # noinspection method-overriding
     def applyConfig(self, **kwargs):
         """ Apply modified configuration data to the device. Not supported on
             virtual devices!
@@ -1438,18 +1438,20 @@ class FileConfigInterface(ConfigInterface):
         """ A tuple of configuration file format versions supported by
             the interface.
         """
-        if self._supportedConfigVersions is not None:
+        if self._supportedConfigVersions:
             return self._supportedConfigVersions
 
         # Legacy FW on EFM32GG330 does not report MCU type and only supports
         # config version 1 through the file interface.
         mcu = self.device.getInfo('McuType', 'EFM32GG330')
         if not mcu.startswith("EFM32GG330"):
+            # noinspection calling-non-callable
             return ConfigInterface.supportedConfigVersions.fget(self)
 
         vers = (1,)
 
         if self.device.firmwareVersion > 14:
+            # noinspection calling-non-callable
             vers += ConfigInterface.supportedConfigVersions.fget(self)
 
         self._supportedConfigVersions = vers
@@ -1559,7 +1561,8 @@ class FileConfigInterface(ConfigInterface):
     def applyConfig(self,
                     unknown: bool = True,
                     clear: bool = True,
-                    version: Optional[int] = None):
+                    version: Optional[int] = None,
+                    timeout: float = 5.):
         """ Save modified configuration data to the device.
 
             :param unknown: If `True`, include values read from the config
@@ -1569,15 +1572,24 @@ class FileConfigInterface(ConfigInterface):
             :param version: The version of configuration data to use, if the
                 device supports more than one. Defaults to the latest
                 version supported.
+            :param timeout: Time in which to successfully apply the
+                configuration data. Some temporary conditions can prevent
+                application, and successive attempts within `timeout`
+                may succeed.
         """
-        if not self.available:
-            raise IOError(errno.ENOENT, "Could not find {}; is it connected?"
-                          .format(self.device))
-
         # Do encoding before opening the file, so it can fail safely and not
         # affect any existing config file.
         config = self._makeConfig(unknown, version=version)
         configEbml = loadSchema('mide_ide.xml').encodes(config, headers=False)
+
+        deadline = time() + timeout
+        while True:
+            if self.available:
+                break
+            if time() > deadline:
+                raise IOError(errno.ENOENT, "Could not find {}; is it connected?"
+                              .format(self.device))
+            sleep(.25)
 
         try:
             self._backupConfig()
@@ -1644,6 +1656,7 @@ class RemoteConfigInterface(FileConfigInterface):
         """ A tuple of configuration file format versions supported by
             the interface.
         """
+        # noinspection calling-non-callable
         return ConfigInterface.supportedConfigVersions.fget(self)
 
 
@@ -1651,7 +1664,7 @@ class RemoteConfigInterface(FileConfigInterface):
         """ Open and write to the device's config file.
         """
         func = partial(self.device.command._setInfo, 5, data,
-                       callback=self.callback)
+                       timeout=self.timeout, callback=self.callback)
         return util.info_lock_required(func, 'Writing configuration data')
 
 
@@ -1659,14 +1672,15 @@ class RemoteConfigInterface(FileConfigInterface):
         """ Open and read the device's config file.
         """
         func = partial(self.device.command._getInfo, 5, lock=True,
-                       callback=self.callback)
+                       timeout=self.timeout, callback=self.callback)
         return util.info_lock_required(func, 'Reading configuration data')
 
 
     def _readUi(self):
         """ Open and read the device's `CONFIG.UI` file.
         """
-        return self.device.command._getInfo(2, callback=self.callback)
+        return self.device.command._getInfo(2, timeout=self.timeout,
+                                            callback=self.callback)
 
 
     @staticmethod
@@ -1762,6 +1776,35 @@ class RemoteConfigInterface(FileConfigInterface):
                 self.configUi = ui
 
         return super().getConfigUI()
+
+
+    @device_synchronized
+    def applyConfig(self,
+                    unknown: bool = True,
+                    clear: bool = True,
+                    version: Optional[int] = None,
+                    timeout: float = 8.):
+        """ Save modified configuration data to the device.
+
+            :param unknown: If `True`, include values read from the config
+                file that did not correspond to known configuration items.
+            :param clear: If `True`, mark all items as unchanged after
+                application.
+            :param version: The version of configuration data to use, if the
+                device supports more than one. Defaults to the latest
+                version supported.
+            :param timeout: Time in which to successfully apply the
+                configuration data. Note that this differs from the interface's
+                `timeout` attribute (defined at instantiation); that is the
+                timeout for individual commands sent in the process, and
+                this is the total time for applying configuration. For best
+                results, this `timeout` should be longer than the object's
+                `timeout` attribute.
+        """
+        try:
+            super().applyConfig(unknown, clear, version, timeout)
+        except FileNotFoundError:
+            raise DeviceError(f'Failed to apply configuration; {self.device} not available')
 
 
 # ===========================================================================
