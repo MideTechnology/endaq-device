@@ -196,7 +196,7 @@ class MQTTDevice:
     def getStateInfo(self) -> Dict[str, Any]:
         """ Get the device's state info.
         """
-        item = {'LastContact': int(max(self.lastContact, self.infoTime)),
+        item = {'LastContact': int(min(self.lastContact, self.infoTime)),
                 'LastMeasurement': int(self.lastMeasurement),
                 'LastHeader': int(self.lastHeader),
                 'LastCommand': int(self.lastCommand),

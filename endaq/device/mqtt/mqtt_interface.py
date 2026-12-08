@@ -568,7 +568,8 @@ class MQTTConnector:
                                   info.get('DeviceStatusCode'),
                                   info.get('DeviceStatusMessage'),
                                   info.get('LockID'),
-                                  info.get('LastLock'))
+                                  info.get('LastLock'),
+                                  lastContact)
 
         if 'BatteryState' in info:
             bs = device.command._parseBatteryStatus(info['BatteryState'])

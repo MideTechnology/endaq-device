@@ -488,7 +488,8 @@ class CommandInterface:
                    statusCode: Optional[int] = None,
                    statusMsg: Optional[str] = None,
                    lockId: Optional[bytes] = None,
-                   lockTime: Optional[int] = None):
+                   lockTime: Optional[int] = None,
+                   statusTime: Optional[int] = None):
         """ Set the response code, device status, and lock ID.
         """
         now = time()
@@ -504,7 +505,7 @@ class CommandInterface:
                 statusCode = DeviceStatusCode(statusCode)
             except ValueError:
                 logger.debug('Received unknown DeviceStatusCode: {}'.format(statusCode))
-            self.status = now, statusCode, statusMsg
+            self.status = statusTime or now, statusCode, statusMsg
             self._statusChanged.set()
 
         lockId: bytes = lockId or b'\x00' * 16
