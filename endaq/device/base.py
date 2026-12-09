@@ -227,6 +227,7 @@ class Recorder:
         elif self._command is not None:
             self._command.close()
         self._command = interface
+        self._devinfo = None
 
 
     @property
