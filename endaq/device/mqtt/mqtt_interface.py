@@ -249,6 +249,14 @@ class MQTTConnector:
                 self._subscriptions.pop(t, None)
         else:
             self._subscriptions.pop(topic, None)
+
+        if not self.client:
+            # In some shutdown situations, the client is gone before the
+            # unsubscription. Consider fixing order of operations if this
+            # happens frequently.
+            logger.debug('Could not unsubscribe, client already gone. Ignoring.')
+            return mqtt.MQTT_ERR_CONN_LOST, None
+
         result, mid = self.client.unsubscribe(topic, properties)
         if result == mqtt.MQTT_ERR_SUCCESS:
             logger.debug(f'Unsubscribed to {topic}')
