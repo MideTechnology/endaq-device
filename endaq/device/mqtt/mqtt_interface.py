@@ -46,7 +46,7 @@ from ..exceptions import (CommandError, CommunicationError, DeviceError,
 from ..response_codes import DeviceStatusCode
 from ..simserial import SimSerialPort
 from ..types import Filename
-from ..util import getMyIP, makeClientID, synchronized
+from ..util import getMyIP, isLocalhost, makeClientID, orderAddresses, synchronized
 
 logger = logging.getLogger(__name__)
 # logger.setLevel(logging.DEBUG)
@@ -101,9 +101,13 @@ class MQTTConnector:
         Class that manages the connection to the MQTT Broker and
         communication with the MQTT Device Manager.
 
-        :param host: The hostname/IP of the MQTT broker. Defaults to
-            the local machine. Note that ``localhost`` and ``127.0.0.1``
-            are explicitly converted to the local machine's IP.
+        :param host: The hostname/IP (v4 or v6) of the MQTT broker, or
+            a list of addresses (e.g., `MDNSInfo.host`). Defaults to the
+            local machine. Note that ``localhost`` and loopback addresses
+            (``127.0.0.1``, ``::1``) are explicitly converted to the local
+            machine's IP. If a list is given, the keyword argument
+            ``prefer`` (``"ipv6"`` or ``"ipv4"``) selects which address
+            family to use first; otherwise the first address is used.
         :param port: The port to which to connect.
         :param username: The username to use to connect to the broker,
             if required.
@@ -132,10 +136,15 @@ class MQTTConnector:
             of a `paho.mqtt.client.Client`. This can be set later via the
             `MQTTConnector.disconnectCallback` attribute.
         """
-        if not host or host in ('localhost', '127.0.0.1'):
+        if isinstance(host, (list, tuple)):
+            # e.g., `MDNSInfo.host`; may contain IPv4 and IPv6 addresses.
+            host = orderAddresses(host, kwargs.get('prefer'))[0]
+        if isLocalhost(host):
             host = getMyIP()
-        elif isinstance(host, (list, tuple)):
-            host = host[0]
+        else:
+            # paho expects a bare IPv6 literal (with any zone ID, e.g.
+            # 'fe80::1%eth0'), not the bracketed URL form.
+            host = host.strip('[]').replace('%25', '%')
 
         self.host = host
         self.port = port
@@ -158,7 +167,7 @@ class MQTTConnector:
         self.thread: Thread = None
         self._stop = Event()
         self._ports: Dict[str, "MQTTSerialPort"] = WeakValueDictionary()
-        self._subscriptions = {}
+        self._subscriptions: Dict[str, tuple] = {}
 
         self._streamers: Dict[str, "MQTTCommandInterface"] = {}
 
@@ -209,7 +218,9 @@ class MQTTConnector:
         return f'<{type(self).__name__} {self.host}:{self.port}>'
 
 
-    def subscribe(self, topic, *args, **kwargs) -> tuple[mqtt.MQTTErrorCode, Optional[int]]:
+    def subscribe(self,
+                  topic: Union[str, list, tuple],
+                  *args, **kwargs) -> tuple[mqtt.MQTTErrorCode, Optional[int]]:
         """ Wrapper for subscribing to MQTT topics, which are stored for
             resubscribing if the broker connection changes (e.g., its IP
             changed after rebooting).
@@ -227,7 +238,9 @@ class MQTTConnector:
         return result, mid
 
 
-    def unsubscribe(self, topic, properties=None) -> tuple[mqtt.MQTTErrorCode, Optional[int]]:
+    def unsubscribe(self,
+                    topic: Union[str, list, tuple],
+                    properties=None) -> tuple[mqtt.MQTTErrorCode, Optional[int]]:
         """ Wrapper for unsubscribing to MQTT topics, which also removes
             them from the set of cached topics.
         """
@@ -236,6 +249,14 @@ class MQTTConnector:
                 self._subscriptions.pop(t, None)
         else:
             self._subscriptions.pop(topic, None)
+
+        if not self.client:
+            # In some shutdown situations, the client is gone before the
+            # unsubscription. Consider fixing order of operations if this
+            # happens frequently.
+            logger.debug('Could not unsubscribe, client already gone. Ignoring.')
+            return mqtt.MQTT_ERR_CONN_LOST, None
+
         result, mid = self.client.unsubscribe(topic, properties)
         if result == mqtt.MQTT_ERR_SUCCESS:
             logger.debug(f'Unsubscribed to {topic}')
@@ -555,7 +576,8 @@ class MQTTConnector:
                                   info.get('DeviceStatusCode'),
                                   info.get('DeviceStatusMessage'),
                                   info.get('LockID'),
-                                  info.get('LastLock'))
+                                  info.get('LastLock'),
+                                  lastContact)
 
         if 'BatteryState' in info:
             bs = device.command._parseBatteryStatus(info['BatteryState'])
@@ -733,7 +755,7 @@ class MQTTConnector:
             device = device.serialInt
         try:
             cmd = {'EBMLCommand': {'GetIDEHeader': device}}
-            response = self.command._sendCommand(cmd)
+            response = self.command._sendCommand(cmd) or {}
             return response['GetIDEHeaderResponse']['IDEHeaderData']
         except CommandError as err:
             if 'Unknown serial number' not in str(err):
@@ -897,6 +919,11 @@ class MQTTCommandInterface(SerialCommandInterface):
         try:
             _ts, status, _msg = self.getStatus(timeout=1)
         except TimeoutError:
+            logger.debug('Timeout in "available" while waiting for getStatus()')
+            return False
+
+        if status >= 400:
+            # 'offline' variant states (TRIGGERING_OFFLINE, etc.)
             return False
 
         return status not in (DeviceStatusCode.RESET_PENDING,
@@ -908,6 +935,7 @@ class MQTTCommandInterface(SerialCommandInterface):
                               DeviceStatusCode.OFFLINE)
 
 
+    # noinspection method-overriding
     def getSerialPort(self,
                       reset: bool = False,
                       timeout: Union[int, float] = 1,
@@ -1353,3 +1381,13 @@ class MQTTCommandInterface(SerialCommandInterface):
             self.streamCallback(self.device, numbytes)
 
         return numbytes
+
+
+    @property
+    def streamFile(self) -> str:
+        """ The name of the current stream save file if streaming, or the
+            previous save file if stopped.
+        """
+        if not self._stream:
+            return ''
+        return self._stream.name
