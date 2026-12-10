@@ -6,6 +6,7 @@ eliminate circular dependencies.
 __author__ = "dstokes"
 
 from collections import defaultdict
+import copy
 from datetime import datetime, timedelta, timezone
 import errno
 import logging
@@ -600,6 +601,41 @@ class Recorder:
 
 
     @synchronized
+    def _getInfo(self):
+        """ Retrieve and/or parse the encoded DEVINFO (`_rawinfo`). Separated
+            from `getInfo()` to reduce use of the `synchronized` lock.
+        """
+        if not self._rawinfo:
+            try:
+                self._rawinfo = self._getDevinfo().readDevinfo(self.path)
+            except DeviceError:
+                # Serial/MQTT _getInfo() command failed
+                # TODO: This may not be necessary, depending on how remote devices are handled (in progress)
+                pass
+        if self._rawinfo:
+            self._hash = hash(self._rawinfo)
+            infoFile = loadSchema("mide_ide.xml").loads(self._rawinfo)
+            try:
+                props = infoFile.dump().get('RecordingProperties', {})
+                self._info = props.get('RecorderInfo', {})
+                for k, v in self._info.items():
+                    if isinstance(v, bytes):
+                        # Nothing in the device info should be binary,
+                        # but as of ebmlite 3.0.1, StringElements are
+                        # read as bytes. Convert.
+                        self._info[k] = str(v, 'utf8')
+            except (IOError, KeyError) as err:
+                logger.debug("getInfo() raised a possibly-allowed exception: %r" % err)
+                pass
+            finally:
+                infoFile.close()
+
+        if not self._hash:
+            # Probably a virtual device (from IDE file); use _info dict.
+            # FUTURE: base hash on IDE?
+            self._hash = hash(repr(self._info))
+
+
     def getInfo(self,
                 name: Optional[str] = None,
                 default=None) -> Any:
@@ -616,35 +652,7 @@ class Recorder:
                 vary.
         """
         if not self._info:
-            if not self._rawinfo:
-                try:
-                    self._rawinfo = self._getDevinfo().readDevinfo(self.path)
-                except DeviceError:
-                    # Serial/MQTT _getInfo() command failed
-                    # TODO: This may not be necessary, depending on how remote devices are handled (in progress)
-                    pass
-            if self._rawinfo:
-                self._hash = hash(self._rawinfo)
-                infoFile = loadSchema("mide_ide.xml").loads(self._rawinfo)
-                try:
-                    props = infoFile.dump().get('RecordingProperties', {})
-                    self._info = props.get('RecorderInfo', {})
-                    for k, v in self._info.items():
-                        if isinstance(v, bytes):
-                            # Nothing in the device info should be binary,
-                            # but as of ebmlite 3.0.1, StringElements are
-                            # read as bytes. Convert.
-                            self._info[k] = str(v, 'utf8')
-                except (IOError, KeyError) as err:
-                    logger.debug("getInfo() raised a possibly-allowed exception: %r" % err)
-                    pass
-                finally:
-                    infoFile.close()
-
-        if not self._hash:
-            # Probably a virtual device (from IDE file); use _info dict.
-            # FUTURE: base hash on IDE?
-            self._hash = hash(repr(self._info))
+            self._getInfo()
 
         if not self._info:
             if name is None:
@@ -653,7 +661,7 @@ class Recorder:
 
         if name is None:
             # Whole dict requested: return a copy (prevents accidental edits)
-            return self._info.copy()
+            return copy.deepcopy(self._info)
         else:
             return self._info.get(name, default)
 
@@ -665,7 +673,6 @@ class Recorder:
 
 
     @property
-    @synchronized
     def isRemote(self) -> bool:
         """ Is this device not directly connected to this computer? """
         if self.isVirtual:
@@ -676,7 +683,6 @@ class Recorder:
 
 
     @property
-    @synchronized
     def name(self) -> str:
         """ The recording device's (user-assigned) name. """
         if self._name is None:
@@ -695,7 +701,6 @@ class Recorder:
 
 
     @property
-    @synchronized
     def notes(self) -> str:
         """ The recording device's (user-assigned) description. """
         try:
@@ -844,7 +849,7 @@ class Recorder:
             return datetime.fromtimestamp(bd, timezone.utc)
         return None
 
-    
+
     @property
     def postConfigMsg(self) -> str:
         """ The message to be displayed after configuration. """

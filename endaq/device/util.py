@@ -75,6 +75,7 @@ def cleanProps(el: Union[Dict[str, Any], List[dict]]) -> Dict[str, Any]:
     if isinstance(el, list):
         return [cleanProps(x) for x in el]
     elif not isinstance(el, dict):
+        # noinspection unreachable-code
         return el
 
     return {k: cleanProps(v) for k, v in el.items() if not k.startswith("UnknownElement")}
@@ -225,6 +226,7 @@ def getMyIP(iface: Optional[str] = None,
             name = socket.gethostname()
             return socket.gethostbyname(name)
         except (socket.error, OSError) as err:
+            # noinspection non-overlapping-comparison
             if default is None:
                 raise
             logger.error(f"Could not get IP, defaulting to {default} ({err!r})")
@@ -372,6 +374,7 @@ def waitfor(func: Callable,
     if timeout == 0:
         return func()
 
+    # noinspection non-overlapping-comparison
     timeout = -1 if timeout is None else timeout
     deadline = time() + timeout
 

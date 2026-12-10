@@ -34,7 +34,7 @@ from . import response_codes
 from .response_codes import *
 from . import updating
 from . import util
-from .util import device_synchronized
+from .util import device_synchronized, synchronized
 
 if sys.platform == 'darwin':
     from . import macos as os_specific
@@ -196,7 +196,7 @@ class CommandInterface:
 
 
     def _encode(self, data: dict,
-                checkSize: bool = True) -> bytes:
+                checkSize: bool = True) -> bytearray:
         """
         Prepare a packet of command data for transmission, doing any
         preparation required by the interface's medium.
@@ -333,6 +333,7 @@ class CommandInterface:
         raise NotImplementedError
 
 
+    @synchronized
     def _getTime(self,
                  pause: bool = True,
                  timeout: Union[int, float] = 3) -> Tuple[Epoch, Epoch]:
@@ -386,7 +387,6 @@ class CommandInterface:
         raise NotImplementedError
 
 
-    @device_synchronized
     def getTime(self,
                 epoch: bool = True,
                 timeout: Union[int, float] = 3
@@ -410,7 +410,7 @@ class CommandInterface:
                 datetime.fromtimestamp(devTime, timezone.utc))
 
 
-    @device_synchronized
+    @synchronized
     def setTime(self,
                 t: Union[Epoch, datetime, struct_time, tuple, None] = None,
                 pause: bool = True,
@@ -605,6 +605,7 @@ class CommandInterface:
     def _parseBatteryStatus(cls, response: int) -> Dict[str, Any]:
         """ Parse the bits of a `BatteryState` element.
         """
+        # noinspection non-overlapping-comparison,unreachable-code
         if response is None:
             return None
 
@@ -1211,6 +1212,7 @@ class CommandInterface:
                 cancelled. The callback function should require no arguments.
                 The `callback` will not be called if `wait` is `False`.
         """
+        # noinspection non-overlapping-comparison
         timeout = -1 if timeout is None else timeout
         deadline = time() + timeout
 
@@ -2039,7 +2041,9 @@ class SerialCommandInterface(CommandInterface):
         :return: A `serial.Serial` instance, or `None` if no port matching
             the device can be found.
         """
+        # noinspection non-overlapping-comparison
         timeout = -1 if timeout is None else timeout
+
         kwargs: dict = kwargs or {}
         kwargs.setdefault('timeout', self.timeout)
         params = self.SERIAL_PARAMS.copy()
@@ -2237,6 +2241,7 @@ class SerialCommandInterface(CommandInterface):
                 data.
             :return: The number of bytes written.
         """
+        # noinspection non-overlapping-comparison
         timeout = -1 if timeout is None else timeout
         deadline = time() + timeout
 
@@ -2328,7 +2333,7 @@ class SerialCommandInterface(CommandInterface):
         # raise TimeoutError("Timeout waiting for response to serial command")
 
 
-    @device_synchronized
+    @synchronized
     def _sendCommand(self,
                      cmd: dict,
                      response: bool = True,
@@ -2364,7 +2369,9 @@ class SerialCommandInterface(CommandInterface):
 
             :raise: DeviceTimeout
         """
+        # noinspection non-overlapping-comparison
         timeout = -1 if timeout is None else timeout
+
         now = time()
         deadline = now + timeout
 
@@ -2477,6 +2484,7 @@ class SerialCommandInterface(CommandInterface):
                 self.port.close()
 
 
+    @synchronized
     def _getTime(self,
                  pause: bool = True,
                  timeout: Union[int, float] = 3) -> Tuple[Epoch, Epoch]:
@@ -2517,6 +2525,7 @@ class SerialCommandInterface(CommandInterface):
         return sysTime, devTime
 
 
+    @synchronized
     def _setTime(self,
                  t: Optional[int] = None,
                  pause: bool = True,
@@ -2859,7 +2868,7 @@ class SerialCommandInterface(CommandInterface):
                                       callback=callback)
 
 
-    @device_synchronized
+    @synchronized
     def getStatus(self,
                   timeout: Union[int, float] = 10,
                   callback: Optional[Callable] = None
@@ -2967,7 +2976,7 @@ class SerialCommandInterface(CommandInterface):
     # Lock ID: A weakly-enforced means of claiming exclusive use of a device.
     # =======================================================================
 
-    @device_synchronized
+    @synchronized
     def getLockID(self,
                   timeout: Union[int, float] = 5,
                   callback: Optional[Callable] = None) -> Union[bytearray, bytes, None]:
@@ -3014,7 +3023,7 @@ class SerialCommandInterface(CommandInterface):
         return lockId
 
 
-    @device_synchronized
+    @synchronized
     def setLockID(self,
                   current: Union[bytearray, bytes, None] = None,
                   new: Union[bytearray, bytes, None] = None,
@@ -3065,7 +3074,7 @@ class SerialCommandInterface(CommandInterface):
         return True
 
 
-    @device_synchronized
+    @synchronized
     def clearLockID(self,
                     current: Union[bytearray, bytes, None] = None,
                     response: bool = True,
@@ -3431,6 +3440,9 @@ class FileCommandInterface(CommandInterface):
 
             :raise: DeviceTimeout
         """
+        # noinspection non-overlapping-comparison
+        timeout = -1 if timeout is None else timeout
+
         if 'EBMLCommand' in cmd and index:
             self.index += 1
             cmd['EBMLCommand']['CommandIdx'] = self.index
@@ -3438,7 +3450,6 @@ class FileCommandInterface(CommandInterface):
         ebml = self._encode(cmd)
 
         now = time()
-        timeout = -1 if timeout is None else timeout
         deadline = now + timeout
         queueDepth = '?'
 
