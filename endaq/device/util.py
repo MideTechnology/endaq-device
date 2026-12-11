@@ -411,91 +411,72 @@ def decodeAttr(data: Dict[str, Any], obj: Any):
 # Decorators
 # ===========================================================================
 
-def synchronized(method):
+def synchronized(arg):
     """ Decorator for making methods use a lock, modeled after the one in
         Java. It uses `threading.RLock`; synchronized methods called from
         the same thread that has claimed the lock are not blocked.
+
+        Typical use is without parenthesis or arguments, e.g.,
+        ``@synchronized``. It can also be used with a name (e.g.,
+        ``@synchronized('other')``) to create/use a different lock, for sets
+        methods that must be synchronized with each other, but not ones
+        outside of that set.
     """
-    @wraps(method)
-    def wrapped(instance, *args, **kwargs):
-        try:
-            lock = instance._synchronized_lock
-        except AttributeError:
-            lock = instance._synchronized_lock = RLock()
-        with lock:
-            return method(instance, *args, **kwargs)
-    return wrapped
+    attr = '_synchronized_lock' if callable(arg) else f'_synchronized_lock_{arg}'
+
+    def wrapper(method):
+        @wraps(method)
+        def wrapped(instance, *args, **kwargs):
+            try:
+                lock = getattr(instance, attr)
+            except AttributeError:
+                lock = RLock()
+                setattr(instance, attr, lock)
+            with lock:
+                return method(instance, *args, **kwargs)
+        return wrapped
+
+    return wrapper(arg) if callable(arg) else wrapper
 
 
-def device_synchronized(method):
+def device_synchronized(arg):
     """ A specialized version of the `synchronized` decorator for objects
         that have a `device` attribute referring to a `Recorder` instance.
     """
+    attr = '_synchronized_lock' if callable(arg) else f'_synchronized_lock_{arg}'
+
+    def wrapper(method):
+        @wraps(method)
+        def wrapped(instance, *args, **kwargs):
+            try:
+                lock = getattr(instance, attr)
+            except AttributeError:
+                if not instance.device:
+                    return method(instance, *args, **kwargs)
+                else:
+                    lock = RLock()
+                    setattr(instance.device, attr, lock)
+            with lock:
+                return method(instance, *args, **kwargs)
+        return wrapped
+
+    return wrapper(arg) if callable(arg) else wrapper
+
+
+def _debug(method):
+    """ Debugging decorator that does some logging. Intended for use with the
+        synchronizing decorators. To be removed.
+    """
     @wraps(method)
     def wrapped(instance, *args, **kwargs):
+        # Don't log the `in_waiting` property checks (too many calls)
+        if 'waiting' not in str(method):
+            logger.debug(f'>>> calling method {method} (thread {get_native_id()})')
         try:
-            lock = instance.device._synchronized_lock
-        except AttributeError:
-            if not instance.device:
-                # Edge case: object's `device` not assigned (e.g., a
-                # `CommandInterface` that was explicitly instantiated)
-                # Call without lock.
-                return method(instance, *args, **kwargs)
-            else:
-                lock = instance.device._synchronized_lock = RLock()
-
-        with lock:
             return method(instance, *args, **kwargs)
-
-    return wrapped
-
-
-def _synchronized(method):
-    """ A version of the `synchronized` decorator that does some logging,
-        for debugging use.
-    """
-    @wraps(method)
-    def wrapped(instance, *args, **kwargs):
-        try:
-            lock = instance._synchronized_lock
-        except AttributeError:
-            lock = instance._synchronized_lock = RLock()
-        with lock:
-            # Don't log the `in_waiting` property checks (too many calls)
+        finally:
             if 'waiting' not in str(method):
-                logger.debug(f'>>> calling synchronized method {method} (thread {get_native_id()})')
-            try:
-                return method(instance, *args, **kwargs)
-            finally:
-                if 'waiting' not in str(method):
-                    logger.debug(f'<<< exiting synchronized method {method} (thread {get_native_id()})')
-    return wrapped
-
-
-def _device_synchronized(method):
-    """ A version of the `device_synchronized` decorator that does some logging,
-        for debugging use.
-    """
-    @wraps(method)
-    def wrapped(instance, *args, **kwargs):
-        try:
-            lock = instance.device._synchronized_lock
-        except AttributeError:
-            if hasattr(instance, 'device'):
-                lock = instance.device._synchronized_lock = RLock()
-            else:
-                # Edge case: object's `device` not assigned.
-                # Ignore, use dummy lock.
-                lock = RLock()
-        with lock:
-            # Don't log the `in_waiting` property checks (too many calls)
-            if 'waiting' not in str(method):
-                logger.debug(f'>>> calling synchronized method {method} (thread {get_native_id()})')
-            try:
-                return method(instance, *args, **kwargs)
-            finally:
-                if 'waiting' not in str(method):
-                    logger.debug(f'<<< exiting synchronized method {method} (thread {get_native_id()})')
+                logger.debug(f'<<< exiting synchronized method {method} (thread {get_native_id()})')
     return wrapped
 
 
