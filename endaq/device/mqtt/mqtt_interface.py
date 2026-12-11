@@ -909,8 +909,9 @@ class MQTTCommandInterface(SerialCommandInterface):
         self._lastStreamChunk: bytes = b''
         self._lastChunkTime: float = 0
 
-        super().__init__(device, make_crc=make_crc, ignore_crc=ignore_crc, **kwargs)
         self._streamTopic = MEASUREMENT_TOPIC.format(sn=f'{self.device.serialInt:08d}')
+
+        super().__init__(device, make_crc=make_crc, ignore_crc=ignore_crc, **kwargs)
 
 
     @property
@@ -1194,7 +1195,7 @@ class MQTTCommandInterface(SerialCommandInterface):
             devices connected via USB.
 
             :raises UnsupportedFeature: This cannot be done via MQTT.
-                """
+        """
         raise UnsupportedFeature(f'Wi-Fi cannot be configured via MQTT')
 
 
@@ -1235,7 +1236,7 @@ class MQTTCommandInterface(SerialCommandInterface):
         return True
 
 
-    @synchronized
+    @synchronized('streaming')
     def saveStream(self,
                    path: Union[str, Path],
                    streamCallback: Optional[Callable] = None) -> bool:
@@ -1274,7 +1275,7 @@ class MQTTCommandInterface(SerialCommandInterface):
         return True
 
 
-    @synchronized
+    @synchronized('streaming')
     def _createStreamFile(self):
         """ Start a new IDE file. If a file is currently open and has been
             written to, close it and start another.
@@ -1289,6 +1290,7 @@ class MQTTCommandInterface(SerialCommandInterface):
         logger.debug(f"Saving stream to {self._stream}")
 
 
+    @synchronized('streaming')
     def closeStream(self,
                     timeout: Optional[Union[int, float]] = 0,
                     callback: Optional[Callable] = None) -> bool:
@@ -1335,7 +1337,7 @@ class MQTTCommandInterface(SerialCommandInterface):
         return True
 
 
-    @synchronized
+    @synchronized('streaming')
     def _teardownStream(self):
         """ Stop receiving streamed data and close the file. Called by
             `closeStream()`.
@@ -1346,17 +1348,15 @@ class MQTTCommandInterface(SerialCommandInterface):
         self._stream.close()
 
 
-    @synchronized
+    @synchronized('streaming')
     def streaming(self) -> bool:
         """ Is this instance receiving and recording data streamed from the device?
         """
         return (self._streamTopic in self.manager._streamers
-                and self._stream and not self._stream.closed
-                # and self.status[1] == DeviceStatusCode.STREAMING
-                )
+                and self._stream and not self._stream.closed)
 
 
-    @synchronized
+    @synchronized('streaming')
     def _writeStreamChunk(self, chunk: bytearray) -> int:
         """ Write a chunk of streamed measurement data to file. Called by
             the `MQTTConnector`.
@@ -1384,6 +1384,7 @@ class MQTTCommandInterface(SerialCommandInterface):
 
 
     @property
+    @synchronized('streaming')
     def streamFile(self) -> str:
         """ The name of the current stream save file if streaming, or the
             previous save file if stopped.
