@@ -1945,14 +1945,7 @@ class SerialCommandInterface(CommandInterface):
         if self.device.isVirtual:
             return False
 
-        # Availability determined by the presence of the serial port.
-        try:
-            self.getSerialPort()
-            return True
-        except DeviceError as err:
-            if 'No serial port found' in str(err):
-                return False
-            raise
+        return bool(self.port or self.findSerialPort(self.device))
 
 
     @classmethod
