@@ -305,10 +305,13 @@ class MQTTConnector:
             for host in self._hosts:
                 host = self._processHostName(host)
                 logger.debug(f'Attempting to connect to Broker {host}:{self.port}...')
-                err = self.client.connect(host, port=self.port, **self.connectArgs)
-                if err == mqtt.MQTT_ERR_SUCCESS:
-                    self.host = host
-                    break
+                try:
+                    err = self.client.connect(host, port=self.port, **self.connectArgs)
+                    if err == mqtt.MQTT_ERR_SUCCESS:
+                        self.host = host
+                        break
+                except TimeoutError:
+                    logger.error(f'Timed out connecting to Broker {host}:{self.port}')
             else:
                 raise CommunicationError(f'Failed to connect to broker: {err!r}')
 

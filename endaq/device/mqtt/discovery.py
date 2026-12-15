@@ -452,10 +452,12 @@ def splitServiceName(serviceName: str) -> Tuple[str, str]:
     return serviceName, SERVICE_TYPE
 
 
-def fullServiceName(service: Union[str, MDNSInfo]) -> str:
+def fullServiceName(service: Union[str, dict, MDNSInfo]) -> str:
     if isinstance(service, str):
         n, t = splitServiceName(service)
         return f"{n}.{t}"
+    elif isinstance(service, dict):
+        return f'{service["name"]}.{service["serviceType"]}'
     return f'{service.name}.{service.serviceType}'
 
 
