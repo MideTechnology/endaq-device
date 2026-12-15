@@ -136,17 +136,14 @@ class MQTTConnector:
             of a `paho.mqtt.client.Client`. This can be set later via the
             `MQTTConnector.disconnectCallback` attribute.
         """
+        self._hosts = host
         if isinstance(host, (list, tuple)):
             # e.g., `MDNSInfo.host`; may contain IPv4 and IPv6 addresses.
-            host = orderAddresses(host, kwargs.get('prefer'))[0]
-        if isLocalhost(host):
-            host = getMyIP()
+            self._hosts = orderAddresses(host, kwargs.get('prefer'))
         else:
-            # paho expects a bare IPv6 literal (with any zone ID, e.g.
-            # 'fe80::1%eth0'), not the bracketed URL form.
-            host = host.strip('[]').replace('%25', '%')
+            self._hosts = [self._processHostName(host)]
 
-        self.host = host
+        self.host = None
         self.port = port
         self.name = name
         self.service = kwargs.get('serviceType', SERVICE_TYPE)
@@ -216,6 +213,15 @@ class MQTTConnector:
         if self.name:
             return f'<{type(self).__name__} "{self.name}" {self.host}:{self.port}>'
         return f'<{type(self).__name__} {self.host}:{self.port}>'
+
+
+    def _processHostName(self, hostname:str) -> str:
+        if isLocalhost(hostname):
+            return getMyIP()
+        else:
+            # paho expects a bare IPv6 literal (with any zone ID, e.g.
+            # 'fe80::1%eth0'), not the bracketed URL form.
+            return hostname.strip('[]').replace('%25', '%')
 
 
     def subscribe(self,
@@ -295,9 +301,15 @@ class MQTTConnector:
             self.client.on_disconnect = self._onDisconnect
 
         if not self.client.is_connected():
-            logger.debug(f'Attempting to connect to Broker {self.host}:{self.port}...')
-            err = self.client.connect(self.host, port=self.port, **self.connectArgs)
-            if err != mqtt.MQTT_ERR_SUCCESS:
+            err = 0
+            for host in self._hosts:
+                host = self._processHostName(host)
+                logger.debug(f'Attempting to connect to Broker {host}:{self.port}...')
+                err = self.client.connect(host, port=self.port, **self.connectArgs)
+                if err == mqtt.MQTT_ERR_SUCCESS:
+                    self.host = host
+                    break
+            else:
                 raise CommunicationError(f'Failed to connect to broker: {err!r}')
 
         result, _mid = self.subscribe(self._managerStateTopic, qos=0)
