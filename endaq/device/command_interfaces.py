@@ -1945,7 +1945,7 @@ class SerialCommandInterface(CommandInterface):
         if self.device.isVirtual:
             return False
 
-        return bool(self.port or self.findSerialPort(self.device))
+        return bool(self.findSerialPort(self.device))
 
 
     @classmethod
