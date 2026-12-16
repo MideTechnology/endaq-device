@@ -2775,7 +2775,7 @@ class SerialCommandInterface(CommandInterface):
 
     def stopRecording(self,
                       wait: bool = True,
-                      timeout: Union[int, float] = 5,
+                      timeout: Union[int, float] = 15,
                       callback: Optional[Callable] = None):
         """ Stop a device that is recording.
 
@@ -2795,13 +2795,13 @@ class SerialCommandInterface(CommandInterface):
         try:
             response = self._sendCommand({'EBMLCommand': {'RecStop': {}}},
                                          response=False,
-                                         timeout=timeout,
+                                         timeout=0.1,
                                          callback=callback)
 
             if response is not None or not wait:
                 return True
 
-            self.awaitRemount(timeout, callback=callback)
+            self.awaitRemount(timeout=timeout, callback=callback)
             return True
 
         except CommandError as err:
