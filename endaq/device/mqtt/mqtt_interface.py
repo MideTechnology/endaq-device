@@ -1046,6 +1046,7 @@ class MQTTCommandInterface(SerialCommandInterface):
         return super()._getInfo(infoIdx, timeout, interval, lock, index, callback)
 
 
+    @synchronized
     def getStatus(self,
                   timeout: Union[int, float] = 10,
                   callback: Optional[Callable] = None

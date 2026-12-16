@@ -208,11 +208,12 @@
             Bits 7-0: Charge level (uint8) (percentage = value * 0.39216)
         </UIntegerElement>
 		<BinaryElement name="PingReply" id="0x5701" multiple="0" mandatory="0">Serial and Wireless only. Contains the echo to a Ping command.</BinaryElement>
-        <IntegerElement name="CommandResponseCode" id="0x5801" multiple="0" mandatory="0">Serial and Wireless only, mandatory for serial and wireless. int16. Negative values are errors.
+        <IntegerElement name="CommandResponseCode" id="0x5801" multiple="0" mandatory="0">Serial and Wireless only, mandatory for serial and wireless. int16. Negative values are errors. `DeviceStatusCode` uses the same values.
             440: Device is currently triggering, Wi-Fi disconnected.
 	        410: Device is currently recording, Wi-Fi disconnected.
 	        340: Device is currently triggering, checking Wi-Fi periodically
 	        310: Device is currently recording, checking Wi-Fi periodically
+            120: The device is doing some sort of processing and is momentarily unavailable.
             111: Device is shutting down/powering off, or has shut down. Like `OFFLINE` (110), but the device will require explicit startup afterwards.
             110: Command Interface is going (or is currently) offline (for reason other than sleep)
             101: Device is waking from sleep. This is currently intended for use only by the MQTT Device Manager.
@@ -243,19 +244,7 @@
             -10020: Authorization failure (incorrect/missing password, etc.)
         </IntegerElement>
         <UnicodeElement name="CommandResponseMessage" id="0x5901" multiple="0" mandatory="0">Serial and Wireless only. Optional code for command response status, including error message</UnicodeElement>
-        <IntegerElement name="DeviceStatusCode" id="0x5D01" multiple="0" mandatory="0"> Device Status unaffected by command errors. Values match those in Command Response Code.
-            110: Command Interface is currently offline (for reason other than sleep)
-            100: Device is currently in sleep mode
-            60: Device is currently streaming live data sensor data.
-            50: Device Uploading
-            40: Device Triggering (i.e. waiting for a trigger)
-            30: Recording starting
-            20: Device resetting
-            10: Device recording
-            1: Device idle, unmounted.
-            0: Device idle. It is presumed the device is mounted as an MSD.
-            -110: The device has disconnected unexpectedly.
-        </IntegerElement>
+        <IntegerElement name="DeviceStatusCode" id="0x5D01" multiple="0" mandatory="0"> Device Status unaffected by command errors. Values match those in `CommandResponseCode`.</IntegerElement>
         <UnicodeElement name="DeviceStatusMessage" id="0x5E01" multiple="0" mandatory="0">Optional description of the Device Status</UnicodeElement>
         <BinaryElement name="LockID" id="0x5A00" mandatory="0" multiple="0"> Serial and Wireless Only, optional current LockID of device </BinaryElement>
         <MasterElement name="GetInfoResponse" id="0x5B01" mandatory="0" multiple="0" >

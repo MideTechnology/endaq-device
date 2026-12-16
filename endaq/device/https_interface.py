@@ -291,6 +291,11 @@ class HTTPSCommandInterface(SerialCommandInterface):
         return True
 
 
+    @property
+    def available(self) -> bool:
+        # FUTURE: implement a way to get the status of an HTTPS Device
+        return True
+
 # ============================================================================
 #
 # ============================================================================

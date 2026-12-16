@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 import re
 import sys
+from threading import RLock
 from time import struct_time
 from typing import Any, AnyStr, Callable, Dict, List, Optional, Tuple, Union
 import warnings
@@ -171,6 +172,10 @@ class Recorder:
         # Also for remote devices: the EBML ID of the last command received,
         # updated by the MQTTConnector using data from the Device Manager.
         self._lastCommandID: int = None
+
+        # This is the same attribute `@synchronized` adds, explicitly
+        # defined here for other scripts that use it directly.
+        self._synchronized_lock = RLock()
 
 
     @synchronized

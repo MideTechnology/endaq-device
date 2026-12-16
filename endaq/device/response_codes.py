@@ -26,6 +26,7 @@ class DeviceStatusCode(IntEnum):
     IDLE_UNMOUNTED = 1  #: Device idle, not mounted as a drive.
     RECORDING = 10  #: Device is currently recording.
     RESET_PENDING = 20  #: Reset pending: the device will reset soon after this response is received.
+    UPDATING = 29  #: Device is updating its software/firmware. Not currently used by recorders.
     START_PENDING = 30  #: Recording start pending: the device will reset and start recording soon after this response is received.
     STOP_PENDING = 31  #: Recording stop pending: The device will stop recording and reset soon after this response is received.
     TRIGGERING = 40  #: Device is currently awaiting a configured trigger event.
@@ -35,6 +36,7 @@ class DeviceStatusCode(IntEnum):
     SLEEPING = 100  #: Device is currently in sleep mode, or will enter sleep mode soon after this response is received. *For future use.*
     OFFLINE = 110  #: Command Interface is going (or is currently) offline, for reason other than sleep.
     SHUTDOWN = 111  #: Device is shutting down/powering off, or has shut down. Like `OFFLINE`, but the device will require explicit startup afterwards.
+    WORKING = 120  #: The device is doing some sort of processing and is momentarily unavailable.
     RECORDING_PERIODIC = 310  #: Device is currently recording, checking Wi-Fi periodically.
     TRIGGERING_PERIODIC = 340  #: Device is currently triggering, checking Wi-Fi periodically.
     RECORDING_OFFLINE = 410  #: Device is currently recording, Wi-Fi disconnected.

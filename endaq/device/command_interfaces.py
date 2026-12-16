@@ -13,7 +13,7 @@ import shutil
 import string
 import struct
 import sys
-from threading import Event
+from threading import Event, RLock
 from time import sleep, time, struct_time
 from typing import Any, AnyStr, Dict, Generator, List, Literal, Optional, Tuple, Union, Callable
 from uuid import uuid4
@@ -115,6 +115,10 @@ class CommandInterface:
         # Last received response. Not available on all interfaces.
         self._response: Tuple[float, Optional[Dict]] = None  # (timestamp, parsed response)
         self._lastbuf = None  # Raw binary of previous response, for debugging
+
+        # This is the same attribute `@synchronized` adds, explicitly
+        # defined here for other scripts that use it directly.
+        self._synchronized_lock = RLock()
 
 
     def __del__(self):
@@ -1945,14 +1949,7 @@ class SerialCommandInterface(CommandInterface):
         if self.device.isVirtual:
             return False
 
-        # Availability determined by the presence of the serial port.
-        try:
-            self.getSerialPort()
-            return True
-        except DeviceError as err:
-            if 'No serial port found' in str(err):
-                return False
-            raise
+        return bool(self.findSerialPort(self.device))
 
 
     @classmethod
