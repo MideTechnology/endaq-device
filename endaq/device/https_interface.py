@@ -19,6 +19,7 @@ from endaq.device.exceptions import CommandError
 from endaq.device.gateway import Gateway
 from endaq.device.mqtt.discovery import MDNSInfo, MDNSFinder, findBrokers
 from endaq.device import CommunicationError
+from endaq.device.response_codes import DeviceStatusCode
 from endaq.device.util import encodeDict, decodeDict, formatHost, orderAddresses
 
 from endaq.device.base import Recorder, NonRecorder
@@ -107,18 +108,22 @@ class HTTPSCommandInterface(SerialCommandInterface):
                  device: "Recorder",
                  url: str = 'http://localhost:8088/',
                  password: Optional[str] = None,
-                 certfile: str = CERTFILE):
+                 certfile: str = CERTFILE,
+                 mdnsinfo: Optional[MDNSInfo] = None):
         """
         A mechanism for sending commands to a recorder via HTTP(S).
 
         :param device: The HTTP/HTTPS device.
         :param url: The device's base URL.
         :param password: The device's password, if any.
+        :param certfile: The device's certificate filename, if any.
+        :param mdnsinfo: The `MDNSInfo` used to instantiate the interface.
         """
         self.baseUrl = url
         self.url = urljoin(url, 'command')
         self.password = password
         self.certfile = certfile
+        self.mdnsinfo = mdnsinfo
         self._http_response: requests.Response = None
         # Create a session which can act as a persistent connection, save
         # some time for https communication
@@ -293,8 +298,26 @@ class HTTPSCommandInterface(SerialCommandInterface):
 
     @property
     def available(self) -> bool:
-        # FUTURE: implement a way to get the status of an HTTPS Device
-        return True
+        """ Is the command interface available and able to accept commands? """
+        try:
+            _ts, status, _msg = self.getStatus(timeout=2)
+        except TimeoutError:
+            logger.debug('Timeout in "available" while waiting for getStatus()')
+            return False
+
+        if status >= 400:
+            # 'offline' variant states (TRIGGERING_OFFLINE, etc.)
+            return False
+
+        return status not in (DeviceStatusCode.RESET_PENDING,
+                              DeviceStatusCode.START_PENDING,
+                              DeviceStatusCode.STOP_PENDING,
+                              DeviceStatusCode.UPLOADING,
+                              DeviceStatusCode.WAKING,
+                              DeviceStatusCode.SLEEPING,
+                              DeviceStatusCode.WORKING,
+                              DeviceStatusCode.OFFLINE)
+
 
 # ============================================================================
 #
@@ -388,7 +411,9 @@ def getHttpsDevice(info: Union[str, MDNSInfo],
         device = endaq.device.RECORDERS.pop(infohash, None)
         if device is None:
             device = Gateway(None, devinfo=devinfo)
-            device.command = HTTPSCommandInterface(device, url, password, certfile)
+            device.command = HTTPSCommandInterface(device, url,
+                                                   password, certfile,
+                                                   mdnsinfo=info)
             device._devinfo = SerialDeviceInfo(device)
         endaq.device.RECORDERS[infohash] = device
         endaq.device.RECORDERS_BY_SN[device.serialInt] = device
