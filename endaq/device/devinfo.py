@@ -105,6 +105,7 @@ class DeviceInfo(ABC):
 #
 # ===========================================================================
 
+# noinspection method-overriding
 class FileDeviceInfo(DeviceInfo):
     """
     A mechanism for retrieving device information from files (mostly
@@ -299,6 +300,7 @@ class FileDeviceInfo(DeviceInfo):
 #
 # ===========================================================================
 
+# noinspection method-overriding
 class SerialDeviceInfo(DeviceInfo):
     """
     A mechanism for retrieving device information from a remote device connected
@@ -327,7 +329,7 @@ class SerialDeviceInfo(DeviceInfo):
     @classmethod
     def readDevinfo(cls,
                     path: Union[Filename, "Recorder"],
-                    info: Optional[bytes] = None) -> Optional[bytes]:
+                    info: Union[bytes, bytearray, None] = None) -> Optional[bytes]:
         """ Retrieve a DEVINFO data.
 
             :param path: The device's filesystem path, or an instance of
@@ -338,6 +340,7 @@ class SerialDeviceInfo(DeviceInfo):
         if isinstance(info, bytearray):
             info = bytes(info)
         if isinstance(getattr(path, 'command', None), SerialCommandInterface):
+            # noinspection unresolved-references
             return info or path.command._getInfo(0)
         return info
 
@@ -391,7 +394,7 @@ class SerialDeviceInfo(DeviceInfo):
         if not self.device.available:
             raise UnsupportedFeature('Cannot write calibration over serial')
 
-        return FileDeviceInfo.writeUserCal(self, caldata)
+        FileDeviceInfo.writeUserCal(self, caldata)
 
 
 # ===========================================================================
@@ -420,7 +423,7 @@ class MQTTDeviceInfo(SerialDeviceInfo):
             return False
 
         # TODO: Better mechanism for identifying MQTT devices?
-        return device.path and device.path.lower().startswith(('mqtt', 'remote'))
+        return device.path and str(device.path).lower().startswith(('mqtt', 'remote'))
 
 
     def writeUserCal(self,
