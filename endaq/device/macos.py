@@ -10,7 +10,10 @@ __all__ = ('deviceChanged', 'getDeviceList', 'getBlockSize', 'getFreeSpace',
 
 import os
 
-from .linux import getBlockSize, getDriveInfo, readUncachedFile, readRecorderClock
+import psutil
+
+from .linux import getBlockSize, readUncachedFile, readRecorderClock
+from .types import Drive
 
 #===============================================================================
 #
@@ -77,3 +80,20 @@ def getFreeSpace(path):
     # TODO: Make sure this actually works. Should work on all POSIX OSes.
     st = os.statvfs(path)
     return st.f_bavail * st.f_frsize
+
+
+def getDriveInfo(dev):
+    """ Get general device information.
+    """
+    dev = os.path.realpath(dev)
+
+    for disk in psutil.disk_partitions():
+        if os.path.realpath(disk.mountpoint) == dev:
+            return Drive(
+                path=dev,
+                label=os.path.basename(disk.mountpoint),
+                sn=None,
+                fs=disk.fstype,
+                type=None)
+
+    return None
