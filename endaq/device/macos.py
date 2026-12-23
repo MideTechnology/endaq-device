@@ -17,15 +17,16 @@ from .linux import getBlockSize, getDriveInfo, readUncachedFile, readRecorderClo
 #===============================================================================
 
 
-def getDeviceList(types, paths=None):
+def getDeviceList(types, strict=True, paths=None):
     """ Get a list of data recorders, as their respective drive letter.
     """
     paths = os.listdir("/Volumes/") if paths is None else paths
     paths = filter(lambda x: x not in ("Mobile Backups", "Macintosh HD", ".timemachine"), paths)
+    paths = [os.path.join("/Volumes", path) for path in paths]
     result = []
     for p in paths:
         for t in types:
-            if t.isRecorder(p):
+            if t.isRecorder(p, strict=strict):
                 result.append(p)
     return result
 
