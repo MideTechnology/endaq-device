@@ -10,23 +10,28 @@ __all__ = ('deviceChanged', 'getDeviceList', 'getBlockSize', 'getFreeSpace',
 
 import os
 
-from .linux import getBlockSize, getDriveInfo, readUncachedFile, readRecorderClock
+import psutil
+
+from .linux import getBlockSize, readUncachedFile, readRecorderClock
+from .types import Drive
 
 #===============================================================================
 #
 #===============================================================================
 
 
-def getDeviceList(types, paths=None):
+def getDeviceList(types, strict=True, paths=None):
     """ Get a list of data recorders, as their respective drive letter.
     """
     paths = os.listdir("/Volumes/") if paths is None else paths
-    paths = filter(lambda x: x not in ("Mobile Backups", "Macintosh HD"), paths)
+    paths = filter(lambda x: x not in ("Mobile Backups", "Macintosh HD", ".timemachine"), paths)
+    paths = [os.path.join("/Volumes", path) for path in paths]
     result = []
     for p in paths:
         for t in types:
-            if t.isRecorder(p):
+            if t.isRecorder(p, strict=strict):
                 result.append(p)
+                break
     return result
 
 
@@ -76,3 +81,20 @@ def getFreeSpace(path):
     # TODO: Make sure this actually works. Should work on all POSIX OSes.
     st = os.statvfs(path)
     return st.f_bavail * st.f_frsize
+
+
+def getDriveInfo(dev):
+    """ Get general device information.
+    """
+    dev = os.path.realpath(dev)
+
+    for disk in psutil.disk_partitions():
+        if os.path.realpath(disk.mountpoint) == dev:
+            return Drive(
+                path=dev,
+                label=os.path.basename(disk.mountpoint),
+                sn=None,
+                fs=disk.fstype,
+                type=None)
+
+    return None

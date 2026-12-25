@@ -580,7 +580,7 @@ class Recorder:
                     if not info:
                         return False
                     fs = info.fs
-                if "fat" not in fs.lower():
+                if "fat" not in fs.lower() and fs.lower() != "msdos":
                     return False
 
             if 'info' in kwargs:
