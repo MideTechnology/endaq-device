@@ -31,6 +31,7 @@ def getDeviceList(types, strict=True, paths=None):
         for t in types:
             if t.isRecorder(p, strict=strict):
                 result.append(p)
+                break
     return result
 
 
