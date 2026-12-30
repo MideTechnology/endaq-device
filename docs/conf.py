@@ -24,7 +24,7 @@ copyright = '2023, Mide Technology Corp.'
 author = ''
 
 # The full version, including alpha/beta/rc tags
-release = get_version("endaq-device").version
+release = get_version("endaq-device")
 # The short X.Y version
 version = '.'.join(release.split(".")[:2])
 
