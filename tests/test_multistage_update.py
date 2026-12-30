@@ -16,7 +16,7 @@ def dev(tmp_path):
     """
     for path in RECORDER_PATHS:
         original = endaq.device.getRecorder(path, strict=False)
-        if original.canCopyFirmware and original.mcuType.startswith('STM32'):
+        if original.canCopyFirmware and (original.mcuType or '').startswith('STM32'):
             root = tmp_path / 'device'
             shutil.copytree(path, root)
             device = type(original)(str(root), strict=False)
