@@ -2724,8 +2724,14 @@ class FileCommandInterface(CommandInterface):
         :return: The number of bytes written.
         """
         with self.device._busy:
-            with open(self.device.commandFile, 'wb') as f:
+            # using 'r+b' instead of 'wb' because it keeps the file in place
+            with open(self.device.commandFile, 'r+b') as f:
                 f.write(packet)
+                # Uncomment the below lines if we're seeing commands not get flushed to the device
+                # The issue here is they may cause an OSError if the device disconnects (because the command was
+                # already sent) during these operations
+                # f.flush()
+                # os.fsync(f.fileno())
 
         return len(packet)
 
