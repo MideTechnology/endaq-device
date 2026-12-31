@@ -8,6 +8,7 @@ from copy import deepcopy
 from datetime import datetime
 import errno
 import os.path
+from pathlib import Path
 from random import randint
 import shutil
 import string
@@ -67,6 +68,9 @@ class CommandInterface:
     DEFAULT_MAX_COMMAND_SIZE = None
 
     _TIME_PARSER = struct.Struct("<L")
+    # The maximum number of additional files in a multistage firmware update,
+    # i.e. `update1.pkg` to `update9.pkg`. Must be a single digit.
+    _MAX_EXTRA_STAGES: int = 9
 
 
     def __init__(self,
@@ -857,6 +861,7 @@ class CommandInterface:
         raise NotImplementedError
 
 
+
     def _copyUpdateFile(self,
                         filename: Optional[str],
                         dest: str,
@@ -880,11 +885,11 @@ class CommandInterface:
                 raise FileNotFoundError(errno.ENOENT, "File not found", filename)
 
         if clean and os.path.isfile(dest):
-            logger.debug('Removing {}'.format(dest))
+            logger.debug(f'Removing {dest}')
             os.remove(dest)
 
         if filename:
-            logger.debug('Copying {} to {}'.format(filename, dest))
+            logger.debug(f'Copying {filename} to {dest}')
             shutil.copyfile(filename, dest)
 
         # For *NIX systems: sync filesystem to make sure changes 'take'
@@ -894,9 +899,69 @@ class CommandInterface:
         return os.path.isfile(dest)
 
 
+    @classmethod
+    def _getPackageStages(cls, package: Union[str, Path]) -> List[str]:
+        """ Find all the files in a (possibly) multistage firmware update.
+            The first stage is the file specified; any additional stages are
+            in the same directory, with the same name plus a number, 1-9
+            (e.g., `update.pkg`, `update1.pkg`, `update2.pkg`). A conventional
+            update is just one with a single stage.
+
+            :param package: The name of the first update package file.
+            :return: A list of filenames, in order of installation.
+            :raise FileNotFoundError: Raised if `package` or a signature file
+                does not exist, or if there is a gap in the numbered files
+                (e.g., 2 exists, but 1 does not).
+            :raise ValueError: Raised if `package` is one of the additional
+                stages, rather than the first.
+        """
+        package = os.fspath(package)
+        if not os.path.isfile(package):
+            raise FileNotFoundError(errno.ENOENT, "File not found", package)
+
+        base, ext = os.path.splitext(package)
+
+        # Installing a later stage as if it were the first could be harmful.
+        if base[-1] in '123456789' and os.path.isfile(base[:-1] + ext):
+            raise ValueError(f'{package} is part of a multistage update; '
+                             f'use the first file ({base[:-1] + ext}) instead')
+
+        # List of all potential update names, not including the base package
+        numbered = [f'{base}{n}{ext}' for n in range(1, cls._MAX_EXTRA_STAGES + 1)]
+        # List of updates that exist
+        exists = [os.path.isfile(f) for f in numbered]
+        # Number of existant updates
+        count = sum(exists)
+        # Make sure the existing updates are contiguous
+        if not all(exists[:count]):
+            raise FileNotFoundError(errno.ENOENT, "Multistage update is missing a file",
+                                    numbered[exists.index(False)])
+
+        # Assemble the full list, base file and numbered files
+        stages = [package] + numbered[:count]
+
+        # Check that everything has a .sig also
+        for stage in stages:
+            if not os.path.isfile(stage + ".sig"):
+                raise FileNotFoundError(errno.ENOENT,
+                                        "Firmware signature file not found",
+                                        stage + ".sig")
+        return stages
+
+
+    def _updateFilenames(self) -> List[str]:
+        """ Get the full names of all possible firmware package files on the
+            device, in order: `update.pkg`, `update1.pkg`...`update9.pkg`.
+            The names are fixed, regardless of the source files' names.
+        """
+        base = os.path.join(self.device.path, 'SYSTEM', 'update')
+        return [f'{base}{n or ""}.pkg'
+                for n in range(self._MAX_EXTRA_STAGES + 1)]
+
+
     def updateDevice(self,
-                     firmware: Optional[str] = None,
-                     userpage: Optional[str] = None,
+                     firmware: Union[str, Path, None] = None,
+                     userpage: Union[str, Path, None] = None,
                      clean: bool = False,
                      timeout: Union[int, float] = 10.0,
                      callback: Optional[Callable] = None) -> bool:
@@ -909,7 +974,11 @@ class CommandInterface:
             :param firmware: The name of the firmware file (typically
                 `".pkg"`, or `".bin"` on older devices). If provided, any
                 existing firmware update files already on the device will be
-                overwritten.
+                overwritten. If the file is the first part of a multistage
+                update, the additional stages are found automatically: files
+                in the same directory with the same name plus a number, 1-9
+                (e.g., `"secure_update.pkg"`, `"secure_update1.pkg"`, etc.).
+                Every `".pkg"` must have a corresponding `".pkg.sig"`.
             :param userpage: The name of the "userpage" device description
                 file (typically `".bin"`). If provided, any existing
                 userpage update files already on the device will be
@@ -932,7 +1001,9 @@ class CommandInterface:
         # Update filenames on device
         fw = os.path.join(self.device.path, self.device._FW_UPDATE_FILE)
         up = os.path.join(self.device.path, self.device._USERPAGE_UPDATE_FILE)
-        sig = fw + ".sig"
+
+        # `.pkg` files to install, in order. More than one if multistage.
+        stages = []
 
         fw_ext = os.path.splitext(str(firmware))[-1].lower()
         up_ext = os.path.splitext(str(userpage))[-1].lower()
@@ -956,11 +1027,30 @@ class CommandInterface:
                 else:
                     fw = os.path.join(os.path.dirname(fw), 'firmware.bin')
 
+            else:
+                # Check everything before changing any files on the device
+                stages = self._getPackageStages(firmware)
+
         if userpage and up_ext != '.bin':
             raise ValueError("Userpage update file must be type .bin")
 
         with self.device._busy:
-            hasFw = self._copyUpdateFile(firmware, fw, clean)
+            if firmware or clean:
+                # Remove old packages, so stages left over from a previous
+                # update can't get mixed with this one. First stage goes first.
+                for dest in self._updateFilenames():
+                    self._copyUpdateFile(None, dest, clean=True)
+                    self._copyUpdateFile(None, dest + ".sig", clean=True)
+
+            if stages:
+                # Copied in reverse, so the first stage (which starts the
+                # update) is only present if all the others were copied.
+                for source, dest in reversed(list(zip(stages, self._updateFilenames()))):
+                    self._copyUpdateFile(source + ".sig", dest + ".sig")
+                    hasFw = self._copyUpdateFile(source, dest)
+            else:
+                hasFw = self._copyUpdateFile(firmware, fw, clean)
+
             hasUp = self._copyUpdateFile(userpage, up, clean)
 
             if not (hasFw or hasUp):
@@ -968,16 +1058,8 @@ class CommandInterface:
                                         "Device has no update files",
                                         os.path.dirname(fw))
 
-            isPkg = hasFw and fw_ext == ".pkg"
-            signature = None if firmware is None or not isPkg else firmware + ".sig"
-
-            if isPkg and not self._copyUpdateFile(signature, sig, clean):
-                raise FileNotFoundError(errno.ENOENT,
-                                        "Firmware signature file not found",
-                                        (signature or sig))
-
             # Use 'secure' if the device FW update is a .pkg, or it has keys installed.
-            secure = bool(isPkg or keyRev)
+            secure = bool(stages or keyRev)
 
             return self._updateAll(secure=secure, timeout=timeout, callback=callback)
 
@@ -2642,8 +2724,14 @@ class FileCommandInterface(CommandInterface):
         :return: The number of bytes written.
         """
         with self.device._busy:
-            with open(self.device.commandFile, 'wb') as f:
+            # using 'r+b' instead of 'wb' because it keeps the file in place
+            with open(self.device.commandFile, 'r+b') as f:
                 f.write(packet)
+                # Uncomment the below lines if we're seeing commands not get flushed to the device
+                # The issue here is they may cause an OSError if the device disconnects (because the command was
+                # already sent) during these operations
+                # f.flush()
+                # os.fsync(f.fileno())
 
         return len(packet)
 
